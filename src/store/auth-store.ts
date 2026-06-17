@@ -1,8 +1,12 @@
 import { create } from "zustand";
+import { loginRequest } from "@/src/lib/api";
+import { getErrorMessage } from "@/src/lib/error-message";
 
 interface AuthState {
   token: string | null;
   authenticated: boolean;
+  user: Record<string, string> | null;
+  error: string | null;
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
 }
@@ -10,32 +14,32 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set) => ({
   token: null,
   authenticated: false,
+  user: null,
+  error: null,
 
   login: async (email, password) => {
-    if (!email || !password) return false;
+    try {
+      const result = await loginRequest(email, password);
+      localStorage.setItem("token", result.access_token);
+      localStorage.setItem("user", JSON.stringify(result.user));
+      set({ token: result.access_token, user: result.user, authenticated: true, error: null });
+      return true;
+    } catch (error: unknown) {
+      const message = getErrorMessage(error);
 
-    const fakeToken = "nebula_fake_jwt";
+      set({
+        error: message,
+        authenticated: false,
+        token: null,
+      });
 
-    if (typeof window !== "undefined") {
-      localStorage.setItem("token", fakeToken);
+      return false;
     }
-
-    set({
-      token: fakeToken,
-      authenticated: true,
-    });
-
-    return true;
   },
 
   logout: () => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("token");
-    }
-
-    set({
-      token: null,
-      authenticated: false,
-    });
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    set({ token: null, user: null, authenticated: false, error: null });
   },
 }));
