@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Shield, Radar, AlertTriangle, Bot, Search, Globe, Network } from "lucide-react";
+import { Shield, Radar, AlertTriangle, RadioTower, Bot, Search, ScanSearch,Globe, Network } from "lucide-react";
 
 const items = [
   { name: "Dashboard", href: "/dashboard", icon: Shield },
@@ -11,6 +11,8 @@ const items = [
   { name: "MITRE", href: "/mitre", icon: Radar },
   { name: "AI Analyst", href: "/ai-assistant", icon: Bot },
   { name: "Attack Graph", href: "/graph", icon: Network },
+  { name: "Detection Engineering", href: "/detection", icon: ScanSearch },
+  { name: "Telemetry Ingestion", href: "/ingestion", icon: RadioTower },
 ];
 
 export default function Sidebar() {
