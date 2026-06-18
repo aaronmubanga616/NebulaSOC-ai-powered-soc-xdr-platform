@@ -1,4 +1,8 @@
-﻿from app.api.storage import router as storage_router
+﻿from dotenv import load_dotenv
+
+load_dotenv()
+
+from app.api.storage import router as storage_router
 from app.api.ingestion import router as ingestion_router
 from fastapi import FastAPI
 from app.api.detections import router as detections_router
