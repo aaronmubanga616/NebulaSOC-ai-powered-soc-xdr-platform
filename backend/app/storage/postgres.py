@@ -5,57 +5,99 @@ from typing import Any
 
 from .config import settings
 
+try:
+    from sqlalchemy import (
+        JSON,
+        Column,
+        DateTime,
+        Integer,
+        MetaData,
+        String,
+        Table,
+        Text,
+        func,
+        insert,
+        select,
+        text,
+    )
+    from sqlalchemy.ext.asyncio import (
+        AsyncEngine,
+        AsyncSession,
+        async_sessionmaker,
+        create_async_engine,
+    )
+except ImportError:
+    JSON = None
+    Column = None
+    DateTime = None
+    Integer = None
+    MetaData = None
+    String = None
+    Table = None
+    Text = None
+    func = None
+    insert = None
+    select = None
+    text = None
+    AsyncEngine = Any
+    AsyncSession = Any
+    async_sessionmaker = None
+    create_async_engine = None
+
+
+metadata = MetaData() if MetaData is not None else None
+
+security_events = (
+    Table(
+        "security_events",
+        metadata,
+        Column("pk", Integer, primary_key=True, autoincrement=True),
+        Column("event_id", String(128), unique=True, nullable=False, index=True),
+        Column(
+            "timestamp",
+            DateTime(timezone=True),
+            nullable=False,
+            server_default=func.now(),
+            index=True,
+        ),
+        Column("source", String(64), nullable=False, index=True),
+        Column("host", String(255), nullable=False, index=True),
+        Column("category", String(128), nullable=False, index=True),
+        Column("action", String(255), nullable=False, index=True),
+        Column("severity", String(32), nullable=False, index=True),
+        Column("raw_json", JSON, nullable=False),
+        Column("searchable_text", Text, nullable=False),
+    )
+    if Table is not None
+    else None
+)
+
 
 class PostgresStore:
     def __init__(self) -> None:
-        self._engine = None
-        self._session_factory = None
+        self._engine: AsyncEngine | None = None
+        self._session_factory: async_sessionmaker[AsyncSession] | None = None
         self._initialized = False
+
+    def _check_dependencies(self) -> None:
+        if (
+            create_async_engine is None
+            or async_sessionmaker is None
+            or metadata is None
+            or security_events is None
+        ):
+            raise RuntimeError(
+                "PostgreSQL is enabled, but SQLAlchemy/asyncpg are not installed. "
+                "Run: .\\.venv\\Scripts\\python.exe -m pip install "
+                "SQLAlchemy asyncpg"
+            )
 
     async def initialize(self) -> None:
         if not settings.postgres_enabled or self._initialized:
             return
 
-        try:
-            from sqlalchemy import JSON, DateTime, Integer, String, Text
-            from sqlalchemy.ext.asyncio import (
-                AsyncSession,
-                async_sessionmaker,
-                create_async_engine,
-            )
-            from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-            from sqlalchemy.sql import func
-        except ImportError as exc:
-            raise RuntimeError(
-                "PostgreSQL is enabled but SQLAlchemy/asyncpg are not installed."
-            ) from exc
+        self._check_dependencies()
 
-        class Base(DeclarativeBase):
-            pass
-
-        class SecurityEvent(Base):
-            __tablename__ = "security_events"
-
-            pk: Mapped[int] = mapped_column(Integer, primary_key=True)
-            event_id: Mapped[str] = mapped_column(
-                String(128),
-                unique=True,
-                index=True,
-            )
-            timestamp: Mapped[Any] = mapped_column(
-                DateTime(timezone=True),
-                server_default=func.now(),
-                index=True,
-            )
-            source: Mapped[str] = mapped_column(String(64), index=True)
-            host: Mapped[str] = mapped_column(String(255), index=True)
-            category: Mapped[str] = mapped_column(String(128), index=True)
-            action: Mapped[str] = mapped_column(String(255), index=True)
-            severity: Mapped[str] = mapped_column(String(32), index=True)
-            raw_json: Mapped[dict[str, Any]] = mapped_column(JSON)
-            searchable_text: Mapped[str] = mapped_column(Text)
-
-        self.SecurityEvent = SecurityEvent
         self._engine = create_async_engine(
             settings.postgres_dsn,
             pool_pre_ping=True,
@@ -67,7 +109,7 @@ class PostgresStore:
         )
 
         async with self._engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+            await connection.run_sync(metadata.create_all)
 
         self._initialized = True
 
@@ -77,7 +119,8 @@ class PostgresStore:
 
         await self.initialize()
 
-        from sqlalchemy import select
+        if self._session_factory is None:
+            raise RuntimeError("PostgreSQL session factory is unavailable.")
 
         event_meta = event.get("event", {})
         source = str(event_meta.get("module", "unknown"))
@@ -92,15 +135,15 @@ class PostgresStore:
         event_id = str(event.get("id", "unknown"))
 
         async with self._session_factory() as session:
-            existing = await session.execute(
-                select(self.SecurityEvent).where(
-                    self.SecurityEvent.event_id == event_id
-                )
+            existing_query = select(security_events.c.pk).where(
+                security_events.c.event_id == event_id
             )
+            existing = await session.execute(existing_query)
+
             if existing.scalar_one_or_none() is not None:
                 return
 
-            record = self.SecurityEvent(
+            statement = insert(security_events).values(
                 event_id=event_id,
                 source=source,
                 host=host,
@@ -110,7 +153,8 @@ class PostgresStore:
                 raw_json=event,
                 searchable_text=json.dumps(event, default=str),
             )
-            session.add(record)
+
+            await session.execute(statement)
             await session.commit()
 
     async def recent(self, limit: int = 50) -> list[dict[str, Any]]:
@@ -119,15 +163,18 @@ class PostgresStore:
 
         await self.initialize()
 
-        from sqlalchemy import select
+        if self._session_factory is None:
+            raise RuntimeError("PostgreSQL session factory is unavailable.")
+
+        statement = (
+            select(security_events.c.raw_json)
+            .order_by(security_events.c.pk.desc())
+            .limit(limit)
+        )
 
         async with self._session_factory() as session:
-            result = await session.execute(
-                select(self.SecurityEvent)
-                .order_by(self.SecurityEvent.pk.desc())
-                .limit(limit)
-            )
-            return [row.raw_json for row in result.scalars().all()]
+            result = await session.execute(statement)
+            return list(result.scalars().all())
 
     async def health(self) -> dict[str, Any]:
         if not settings.postgres_enabled:
@@ -135,18 +182,30 @@ class PostgresStore:
 
         try:
             await self.initialize()
-            from sqlalchemy import text
+
+            if self._engine is None:
+                raise RuntimeError("PostgreSQL engine is unavailable.")
 
             async with self._engine.connect() as connection:
                 await connection.execute(text("SELECT 1"))
 
-            return {"enabled": True, "healthy": True}
+            return {
+                "enabled": True,
+                "healthy": True,
+            }
         except Exception as exc:
             return {
                 "enabled": True,
                 "healthy": False,
                 "error": str(exc),
             }
+
+    async def close(self) -> None:
+        if self._engine is not None:
+            await self._engine.dispose()
+            self._engine = None
+            self._session_factory = None
+            self._initialized = False
 
 
 postgres_store = PostgresStore()
