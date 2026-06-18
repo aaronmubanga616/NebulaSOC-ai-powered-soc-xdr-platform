@@ -1,15 +1,61 @@
 import type { DashboardMetrics, SecurityAlert } from "@/src/types/alert";
 
-const rawApiBaseUrl =
+const configuredApiUrl =
   process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
-export const API_BASE_URL = rawApiBaseUrl.replace(/\/+$/, "");
+const normalizedApiUrl = configuredApiUrl.replace(/\/+$/, "");
+
+export const API_BASE_URL = normalizedApiUrl.endsWith("/api/v1")
+  ? normalizedApiUrl
+  : `${normalizedApiUrl}/api/v1`;
+
 export const WS_BASE_URL =
   process.env.NEXT_PUBLIC_WS_URL ?? "ws://127.0.0.1:8000";
 
+type ApiErrorPayload = {
+  detail?: unknown;
+};
+
 function getToken(): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") {
+    return null;
+  }
+
   return localStorage.getItem("token");
+}
+
+function getApiErrorMessage(
+  payload: ApiErrorPayload | null,
+  status: number,
+): string {
+  const detail = payload?.detail;
+
+  if (typeof detail === "string") {
+    return detail;
+  }
+
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (
+          item &&
+          typeof item === "object" &&
+          "msg" in item &&
+          typeof item.msg === "string"
+        ) {
+          return item.msg;
+        }
+
+        return JSON.stringify(item);
+      })
+      .join(", ");
+  }
+
+  if (detail && typeof detail === "object") {
+    return JSON.stringify(detail);
+  }
+
+  return `API request failed (${status})`;
 }
 
 async function apiFetch<T>(
@@ -17,12 +63,14 @@ async function apiFetch<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
+  const timeoutId = setTimeout(() => controller.abort(), 12_000);
   const token = getToken();
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const requestUrl = `${API_BASE_URL}${normalizedPath}`;
 
   try {
+    console.log("[NebulaSOC API Request]", requestUrl);
+
     const response = await fetch(requestUrl, {
       ...options,
       headers: {
@@ -34,37 +82,30 @@ async function apiFetch<T>(
       signal: controller.signal,
     });
 
-    const payload = await response.json().catch(() => null);
+    const payload = (await response
+      .json()
+      .catch(() => null)) as ApiErrorPayload | null;
+
     if (response.status === 401) {
       if (typeof window !== "undefined") {
         localStorage.removeItem("token");
 
-      if (window.location.pathname !== "/login") {
-        window.location.href = "/login";
+        if (window.location.pathname !== "/login") {
+          window.location.href = "/login";
+        }
       }
-  }
 
-  throw new Error("Session expired. Please sign in again.");
-}
+      throw new Error("Session expired. Please sign in again.");
+    }
 
     if (!response.ok) {
-      const detail = payload?.detail;
+      const message = getApiErrorMessage(payload, response.status);
 
-      let message = `API request failed (${response.status})`;
-
-      if (typeof detail === "string") {
-        message = detail;
-      } else if (Array.isArray(detail)) {
-        message = detail
-          .map((item) =>
-            item && typeof item === "object" && typeof item.msg === "string"
-              ? item.msg
-              : JSON.stringify(item)
-          )
-          .join(", ");
-      } else if (detail && typeof detail === "object") {
-        message = JSON.stringify(detail);
-      }
+      console.error("[NebulaSOC API Error]", {
+        url: requestUrl,
+        status: response.status,
+        payload,
+      });
 
       throw new Error(message);
     }
@@ -73,19 +114,19 @@ async function apiFetch<T>(
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new Error(
-        `The backend did not respond within 12 seconds. Check ${API_BASE_URL.replace("/api/v1", "/health")}.`,
+        `The backend did not respond within 12 seconds. Check http://127.0.0.1:8000/health.`,
       );
     }
 
     if (error instanceof TypeError) {
       throw new Error(
-        `Cannot connect to the NebulaSOC backend at ${API_BASE_URL}. Make sure run_backend.ps1 is still running and CORS allows the frontend address.`,
+        `Cannot connect to the NebulaSOC backend at ${API_BASE_URL}. Make sure the backend is running and CORS allows the frontend address.`,
       );
     }
 
     throw error;
   } finally {
-    window.clearTimeout(timeoutId);
+    clearTimeout(timeoutId);
   }
 }
 
@@ -103,7 +144,8 @@ export async function loginRequest(email: string, password: string) {
 export const fetchAlerts = () =>
   apiFetch<SecurityAlert[]>("/alerts?limit=50");
 
-export const fetchMetrics = () => apiFetch<DashboardMetrics>("/metrics");
+export const fetchMetrics = () =>
+  apiFetch<DashboardMetrics>("/metrics");
 
 export const fetchIncidents = () =>
   apiFetch<Array<Record<string, unknown>>>("/incidents");
@@ -121,10 +163,11 @@ export const lookupIOCRequest = (value: string) =>
   });
 
 export const chatRequest = (message: string) =>
-  apiFetch<{ answer: string; confidence: number; sources: string[] }>(
-    "/assistant/chat",
-    {
-      method: "POST",
-      body: JSON.stringify({ message }),
-    },
-  );
+  apiFetch<{
+    answer: string;
+    confidence: number;
+    sources: string[];
+  }>("/assistant/chat", {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
