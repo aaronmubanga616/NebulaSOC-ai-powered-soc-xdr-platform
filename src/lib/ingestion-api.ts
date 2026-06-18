@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from "@/src/lib/api-base";
 import type {
   IngestionResult,
   IngestionSample,
@@ -6,19 +7,30 @@ import type {
   TelemetrySource,
 } from "@/src/types/ingestion";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api/v1";
+const API_BASE_URL = getApiBaseUrl();
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token =
-    typeof window === "undefined" ? null : localStorage.getItem("token");
+function getToken(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  return localStorage.getItem("token");
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const token = getToken();
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const requestUrl = `${API_BASE_URL}${normalizedPath}`;
+
+  const response = await fetch(requestUrl, {
     ...init,
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init?.headers,
+      ...init.headers,
     },
     cache: "no-store",
   });
@@ -28,7 +40,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 401) {
     if (typeof window !== "undefined") {
       localStorage.removeItem("token");
-      window.location.href = "/login";
+
+      if (window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
     }
 
     throw new Error("Session expired. Please sign in again.");
@@ -36,6 +51,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const detail = payload?.detail;
+
     throw new Error(
       typeof detail === "string"
         ? detail
@@ -52,6 +68,7 @@ export async function fetchIngestionSamples(): Promise<IngestionSample[]> {
   const response = await request<{ items: IngestionSample[] }>(
     "/ingestion/samples",
   );
+
   return response.items;
 }
 
@@ -63,6 +80,7 @@ export async function fetchRecentEvents(): Promise<StoredIngestionRecord[]> {
   const response = await request<{ items: StoredIngestionRecord[] }>(
     "/ingestion/events?limit=25",
   );
+
   return response.items;
 }
 
