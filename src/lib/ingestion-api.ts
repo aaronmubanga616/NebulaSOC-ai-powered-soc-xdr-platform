@@ -25,43 +25,59 @@ async function request<T>(
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const requestUrl = `${API_BASE_URL}${normalizedPath}`;
 
-  const response = await fetch(requestUrl, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-    cache: "no-store",
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
 
-  const payload = await response.json().catch(() => null);
+  try {
+    const response = await fetch(requestUrl, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+      cache: "no-store",
+      signal: controller.signal,
+    });
 
-  if (response.status === 401) {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("token");
+    const payload = await response.json().catch(() => null);
 
-      if (window.location.pathname !== "/login") {
-        window.location.href = "/login";
+    if (response.status === 401) {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("token");
+
+        if (window.location.pathname !== "/login") {
+          window.location.href = "/login";
+        }
       }
+
+      throw new Error("Session expired. Please sign in again.");
     }
 
-    throw new Error("Session expired. Please sign in again.");
+    if (!response.ok) {
+      const detail = payload?.detail;
+
+      throw new Error(
+        typeof detail === "string"
+          ? detail
+          : detail
+            ? JSON.stringify(detail)
+            : `Request failed (${response.status})`,
+      );
+    }
+
+    return payload as T;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error(
+        "The ingestion request timed out after 20 seconds. Check the backend terminal and Docker containers.",
+      );
+    }
+
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
   }
-
-  if (!response.ok) {
-    const detail = payload?.detail;
-
-    throw new Error(
-      typeof detail === "string"
-        ? detail
-        : detail
-          ? JSON.stringify(detail)
-          : `Request failed (${response.status})`,
-    );
-  }
-
-  return payload as T;
 }
 
 export async function fetchIngestionSamples(): Promise<IngestionSample[]> {
