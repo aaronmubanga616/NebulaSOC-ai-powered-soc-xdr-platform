@@ -1,4 +1,9 @@
-﻿from dotenv import load_dotenv
+﻿from app.security.middleware import AuditLogMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
+from app.api.security import router as security_router
+from app.api.realtime import router as realtime_router
+from app.api.correlation import router as correlation_router
+from app.api.ai import router as ai_router
+from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -21,6 +26,10 @@ app = FastAPI(
     description="NebulaSOC development API",
 )
 
+
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(AuditLogMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -54,6 +63,30 @@ app.include_router(
     tags=["storage"],
 )
 
+app.include_router(
+    ai_router,
+    prefix="/api/v1/ai",
+    tags=["ai"],
+)
+
+app.include_router(
+    correlation_router,
+    prefix="/api/v1/correlation",
+    tags=["correlation"],
+)
+
+app.include_router(
+    realtime_router,
+    prefix="/api/v1/realtime",
+    tags=["realtime"],
+)
+
+app.include_router(
+    security_router,
+    prefix="/api/v1/security",
+    tags=["security"],
+)
+
 @app.get("/health", tags=["default"])
 def health() -> dict[str, object]:
     return {
@@ -61,6 +94,11 @@ def health() -> dict[str, object]:
         "service": settings.app_name,
         "cors_origins": settings.cors_origin_list,
     }
+
+
+
+
+
 
 
 
