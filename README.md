@@ -228,33 +228,7 @@ GET /api/v1/realtime/health
 GET /api/v1/investigation/health
 ```
 
----
-
-## Screenshots to Add
-
-Create a `docs/screenshots` folder and add screenshots of:
-
-```text
-login page
-dashboard
-telemetry ingestion
-detection engineering
-incidents
-attack graph
-AI analyst
-data storage
-real-time ops
-threat hunting
-IOC explorer
-MITRE ATT&CK center
-operations console
-Docker Desktop containers
-Swagger docs
-```
-
-Then link them in this README under a "Screenshots" section.
-
----
+------
 
 ## Resume Summary
 
