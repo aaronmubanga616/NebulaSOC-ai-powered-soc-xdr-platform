@@ -230,7 +230,7 @@ GET /api/v1/investigation/health
 
 ------
 
-## Resume Summary
+## Tech Stack Summary
 
 ```text
 Built NebulaSOC, an AI-powered SOC/XDR platform using Next.js, FastAPI, Docker
