@@ -1,6 +1,0 @@
-SQLAlchemy>=2.0,<3
-asyncpg>=0.29,<1
-redis>=5,<7
-opensearch-py>=2,<4
-qdrant-client>=1.9,<2
-python-dotenv>=1,<2

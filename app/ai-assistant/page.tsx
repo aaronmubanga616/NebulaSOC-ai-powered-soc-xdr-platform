@@ -11,7 +11,7 @@ import {
 import type {
   AIConversationMessage,
   AIProviderHealth,
-} from "@/src/types/ai";
+} from "@/src/types/ai.ts";
 
 const DEFAULT_SESSION = "soc-analyst-session";
 

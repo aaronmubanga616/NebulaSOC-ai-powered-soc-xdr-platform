@@ -1,4 +1,6 @@
-﻿from app.security.middleware import AuditLogMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
+﻿from app.api.ops import router as ops_router
+from app.api.investigation import router as investigation_router
+from app.security.middleware import AuditLogMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
 from app.api.security import router as security_router
 from app.api.realtime import router as realtime_router
 from app.api.correlation import router as correlation_router
@@ -87,6 +89,18 @@ app.include_router(
     tags=["security"],
 )
 
+app.include_router(
+    investigation_router,
+    prefix="/api/v1/investigation",
+    tags=["investigation"],
+)
+
+app.include_router(
+    ops_router,
+    prefix="/api/v1/ops",
+    tags=["operations"],
+)
+
 @app.get("/health", tags=["default"])
 def health() -> dict[str, object]:
     return {
@@ -94,6 +108,9 @@ def health() -> dict[str, object]:
         "service": settings.app_name,
         "cors_origins": settings.cors_origin_list,
     }
+
+
+
 
 
 
